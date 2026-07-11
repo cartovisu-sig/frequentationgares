@@ -2,17 +2,17 @@ var size = 0;
 var placement = 'point';
 
 /*
- * V3 - Style qgis2web enrichi depuis Gares_V2.qml.
+ * V4 - Style qgis2web enrichi depuis Gares_V2.qml.
  *
  * Objectif : conserver au maximum les réglages QGIS non repris par défaut
  * dans l'export qgis2web :
  * - symbole ponctuel rose avec taille dynamique selon le champ "Taille" ;
  * - gel relatif de la taille des points entre 1:50 000 et 1:5 000 000 ;
- * - taille et visibilité des étiquettes selon "Fréquantation 2024" ;
+ * - taille et visibilité progressive des étiquettes selon "Fréquantation 2024" ;
  * - police Nunito Sans Light/300, couleur #323232, sans halo actif ;
  * - placement préférentiel QGIS : TR, TL, BR, BL, R, L, TSR, BSR ;
- * - approximation des priorités/anti-superpositions via zIndex et declutter ;
- * - connecteurs/callouts simples gris, proches du QML.
+ * - priorité d'affichage des étiquettes selon la fréquentation + declutter ;
+ * - connecteurs/callouts simples gris, raccourcis par rapport à la V3.
  *
  * Limites : OpenLayers/qgis2web ne reproduit pas exactement le moteur PAL de QGIS.
  * Les placements alternatifs, PreventOverlap, obstacleFactor et priority sont donc
@@ -61,6 +61,75 @@ function gareFrequentation(feature) {
     return gareGetNumber(feature, "Fréquantation 2024");
 }
 
+function gareLabelSizePtFromFreq(freq) {
+    // Expression QML data-defined > label Size, conservée.
+    if (freq <= 3000000) {
+        return 7;
+    }
+    if (freq <= 10000000) {
+        return 8;
+    }
+    if (freq <= 42000000) {
+        return 9;
+    }
+    return 10;
+}
+
+function gareLabelVisibleForScale(freq, mapScale) {
+    /*
+     * V4 : filtrage progressif pour éviter les chevauchements au dézoom.
+     * Les gares les plus fréquentées restent visibles en premier ; les autres
+     * apparaissent progressivement quand l'utilisateur zoome.
+     *
+     * Logique volontairement plus stricte que le QML pur, car OpenLayers/qgis2web
+     * ne reproduit pas exactement le moteur PAL de QGIS.
+     */
+    if (freq > 42000000) {
+        return true;                    // très grandes gares : toujours visibles.
+    }
+    if (mapScale > 7000000) {
+        return false;                   // très dézoomé : uniquement les très grandes.
+    }
+    if (mapScale > 4000000) {
+        return freq > 25000000;
+    }
+    if (mapScale > 2500000) {
+        return freq > 10000000;
+    }
+    if (mapScale > 1500000) {
+        return freq > 7000000;
+    }
+    if (mapScale > 900000) {
+        return freq > 3000000;
+    }
+    if (mapScale > 600000) {
+        return freq > 1500000;
+    }
+    if (mapScale > 350000) {
+        return freq > 750000;
+    }
+    if (mapScale > 200000) {
+        return freq > 250000;
+    }
+    return true;                        // zoom local : toutes les gares étiquetées.
+}
+
+function gareLabelRankFromFreq(freq) {
+    if (freq <= 0) {
+        return 0;
+    }
+    if (freq <= 3000000) {
+        return 1;
+    }
+    if (freq <= 10000000) {
+        return 2;
+    }
+    if (freq <= 42000000) {
+        return 3;
+    }
+    return 4;
+}
+
 function gareLabelInfo(feature, resolution) {
     var freq = gareFrequentation(feature);
     if (freq === null || freq <= 0) {
@@ -68,27 +137,15 @@ function gareLabelInfo(feature, resolution) {
     }
 
     var mapScale = gareScaleFromResolution(resolution);
-
-    // Expression QML data-defined > label Size.
-    if (freq <= 3000000) {
-        if (mapScale > 900000) {
-            return { sizePt: 0, rank: 0, freq: freq };
-        }
-        return { sizePt: 7, rank: 1, freq: freq };
+    if (!gareLabelVisibleForScale(freq, mapScale)) {
+        return { sizePt: 0, rank: 0, freq: freq };
     }
 
-    if (freq <= 10000000) {
-        if (mapScale > 2500000) {
-            return { sizePt: 0, rank: 0, freq: freq };
-        }
-        return { sizePt: 8, rank: 2, freq: freq };
-    }
-
-    if (freq <= 42000000) {
-        return { sizePt: 9, rank: 3, freq: freq };
-    }
-
-    return { sizePt: 10, rank: 4, freq: freq };
+    return {
+        sizePt: gareLabelSizePtFromFreq(freq),
+        rank: gareLabelRankFromFreq(freq),
+        freq: freq
+    };
 }
 
 function gareMarkerSizeMm(feature, resolution) {
@@ -152,11 +209,11 @@ function gareChoosePosition(feature, rank) {
 }
 
 function garePositionOptions(position, markerRadius, labelSizePx) {
-    // QML : quadOffset="5" en mm. En web, 5 mm donnent environ 19 px.
-    // On ajoute le rayon du point pour placer l'étiquette à l'extérieur.
-    var qgisQuadOffsetPx = gareMmToPx(5);
-    var dx = Math.max(markerRadius + qgisQuadOffsetPx * 0.65, qgisQuadOffsetPx);
-    var dy = Math.max(markerRadius + labelSizePx * 0.75, qgisQuadOffsetPx * 0.75);
+    // QML : quadOffset="5" en mm. V4 : offset légèrement réduit pour limiter
+    // la longueur des connecteurs et les croisements visuels dans qgis2web.
+    var qgisQuadOffsetPx = gareMmToPx(3.7);
+    var dx = Math.max(markerRadius + qgisQuadOffsetPx * 0.55, qgisQuadOffsetPx);
+    var dy = Math.max(markerRadius + labelSizePx * 0.55, qgisQuadOffsetPx * 0.72);
 
     var opt = {
         offsetX: dx,
@@ -248,9 +305,13 @@ function gareCalloutGeometry(feature, resolution, offsetX, offsetY, markerRadius
         coord[0] + ux * markerRadius * resolution,
         coord[1] - uy * markerRadius * resolution
     ];
+    // V4 : connecteur raccourci. Il reste orienté vers l'étiquette, mais ne va
+    // plus jusqu'au point d'ancrage complet afin de réduire les chevauchements
+    // entre segments.
+    var segmentFactor = 0.72;
     var end = [
-        coord[0] + offsetX * resolution,
-        coord[1] - offsetY * resolution
+        coord[0] + offsetX * segmentFactor * resolution,
+        coord[1] - offsetY * segmentFactor * resolution
     ];
 
     return new ol.geom.LineString([start, end]);
@@ -260,6 +321,52 @@ function gareCalloutStrokeWidthPx() {
     // QML : line_width="0.1" MM.
     return Math.max(0.35, gareMmToPx(0.1));
 }
+
+function gareSortPriority(feature) {
+    var freq = gareFrequentation(feature) || 0;
+    // On donne un poids très fort à la fréquentation pour que le declutter garde
+    // les étiquettes des plus grandes gares quand plusieurs libellés se touchent.
+    return freq;
+}
+
+function gareInstallPriorityDeclutter() {
+    // qgis2web place généralement la couche dans une variable globale nommée
+    // layer_GaresSNCF_4. Cette petite routine rend la V4 plus robuste : elle
+    // force declutter:true et trie les entités par fréquentation décroissante
+    // quand OpenLayers le permet.
+    var layer = null;
+    if (typeof window !== 'undefined' && window.layer_GaresSNCF_4) {
+        layer = window.layer_GaresSNCF_4;
+    } else if (typeof layer_GaresSNCF_4 !== 'undefined') {
+        layer = layer_GaresSNCF_4;
+    }
+    if (!layer) {
+        return false;
+    }
+
+    if (typeof layer.setDeclutter === 'function') {
+        layer.setDeclutter(true);
+    }
+    if (typeof layer.setRenderOrder === 'function') {
+        layer.setRenderOrder(function(featureA, featureB) {
+            return gareSortPriority(featureB) - gareSortPriority(featureA);
+        });
+    }
+    if (typeof layer.changed === 'function') {
+        layer.changed();
+    }
+    return true;
+}
+
+(function() {
+    var tries = 0;
+    var timer = setInterval(function() {
+        tries += 1;
+        if (gareInstallPriorityDeclutter() || tries > 60) {
+            clearInterval(timer);
+        }
+    }, 150);
+})();
 
 var style_GaresSNCF_4 = function(feature, resolution) {
     var labelInfo = gareLabelInfo(feature, resolution);
