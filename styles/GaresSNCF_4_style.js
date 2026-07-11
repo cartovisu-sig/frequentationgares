@@ -2,25 +2,24 @@ var size = 0;
 var placement = 'point';
 
 /*
- * V5 - Style qgis2web enrichi depuis Gares_V2.qml.
+ * V6 - Style qgis2web pour Gares SNCF, recalé sur Gares_V2.qml.
  *
- * Correction principale par rapport à la V4 :
- * qgis2web déclare la couche Gares SNCF avec declutter:false dans layers/layers.js.
- * Selon la version OpenLayers exportée, setDeclutter() n'est pas forcément disponible
- * ou n'est pas pris en compte après création de la couche. La V5 ajoute donc un
- * anti-chevauchement manuel des étiquettes directement dans ce fichier de style.
+ * Correction de la V5 :
+ * - suppression des seuils de fréquentation ajoutés en plus du QML ;
+ * - conservation stricte des seuils QML :
+ *     <= 3 000 000 : visible seulement si @map_scale <= 900 000
+ *     <= 10 000 000 : visible seulement si @map_scale <= 2 500 000
+ *     > 10 000 000 : visible à toutes les échelles
+ * - anti-chevauchement manuel : les étiquettes déjà placées deviennent des obstacles ;
+ * - priorité de placement par "Fréquantation 2024" décroissante ;
+ * - positions testées dans l'ordre QML : TR, TL, BR, BL, R, L, TSR, BSR ;
+ * - plus on zoome, plus les étiquettes cachées par collision ont de chances d'apparaître.
  *
- * Comportement :
- * - les points restent tous visibles ;
- * - les étiquettes sont triées par fréquentation décroissante ;
- * - à chaque niveau de zoom, seules les étiquettes qui ne se chevauchent pas sont gardées ;
- * - plus on zoome, plus le seuil de fréquentation baisse et plus d'étiquettes apparaissent ;
- * - les positions QGIS TR, TL, BR, BL, R, L, TSR, BSR sont testées pour trouver une place libre ;
- * - les connecteurs/callouts sont encore raccourcis.
+ * Remarque : le champ de données exporté est "Fréquantation 2024" dans layers.js.
+ * Le code accepte aussi "Fréquentation 2024" au cas où le nom serait corrigé plus tard.
  */
 
-function gareGetNumber(feature, fieldName) {
-    var value = feature.get(fieldName);
+function gareNumber(value) {
     if (value === null || value === undefined || value === '') {
         return null;
     }
@@ -31,8 +30,28 @@ function gareGetNumber(feature, fieldName) {
     return isNaN(value) ? null : value;
 }
 
+function gareGetNumber(feature, fieldName) {
+    return gareNumber(feature.get(fieldName));
+}
+
+function gareFrequentation(feature) {
+    var f = gareGetNumber(feature, 'Fréquantation 2024');
+    if (f === null) {
+        f = gareGetNumber(feature, 'Fréquentation 2024');
+    }
+    return f || 0;
+}
+
+function gareLabelName(feature) {
+    var value = feature.get('Gare');
+    if (value === null || value === undefined) {
+        return '';
+    }
+    return String(value);
+}
+
 function gareScaleFromResolution(resolution) {
-    // Approximation qgis2web / OpenLayers : dénominateur d'échelle = résolution / 0,28 mm.
+    // Approximation standard qgis2web / OpenLayers : résolution / 0,28 mm.
     return resolution / 0.00028;
 }
 
@@ -55,32 +74,32 @@ function gareHash(text) {
 }
 
 function gareUid(feature) {
-    if (!feature.__gareV5Uid) {
+    if (!feature.__gareV6Uid) {
         if (typeof ol !== 'undefined' && ol.getUid) {
-            feature.__gareV5Uid = 'ol_' + ol.getUid(feature);
+            feature.__gareV6Uid = 'ol_' + ol.getUid(feature);
         } else {
-            feature.__gareV5Uid = 'g_' + Math.random().toString(36).slice(2);
+            feature.__gareV6Uid = 'g_' + Math.random().toString(36).slice(2);
         }
     }
-    return feature.__gareV5Uid;
+    return feature.__gareV6Uid;
 }
 
-function gareFrequentation(feature) {
-    return gareGetNumber(feature, 'Fréquantation 2024') || 0;
-}
+function gareLabelSizePtFromQml(feature, resolution) {
+    var freq = gareFrequentation(feature);
+    var scale = gareScaleFromResolution(resolution);
 
-function gareLabelName(feature) {
-    var value = feature.get('Gare');
-    if (value === null || value === undefined) {
-        return '';
+    // Expression QML V2 conservée.
+    if (freq <= 0) {
+        return 0;
     }
-    return String(value);
-}
-
-function gareLabelSizePtFromFreq(freq) {
-    // Expression QML conservée.
+    if (freq <= 3000000 && scale > 900000) {
+        return 0;
+    }
     if (freq <= 3000000) {
         return 7;
+    }
+    if (freq <= 10000000 && scale > 2500000) {
+        return 0;
     }
     if (freq <= 10000000) {
         return 8;
@@ -91,79 +110,36 @@ function gareLabelSizePtFromFreq(freq) {
     return 10;
 }
 
-function gareLabelRankFromFreq(freq) {
-    if (freq <= 0) {
-        return 0;
-    }
-    if (freq <= 3000000) {
-        return 1;
-    }
-    if (freq <= 10000000) {
-        return 2;
-    }
-    if (freq <= 42000000) {
-        return 3;
-    }
-    return 4;
-}
-
-function gareMinimumFreqForScale(mapScale) {
-    /*
-     * Seuils volontairement plus stricts que la V4.
-     * Comme le declutter qgis2web n'est pas fiable ici, on évite d'envoyer trop
-     * d'étiquettes au moteur de rendu, puis on applique un second filtre par collision.
-     */
-    if (mapScale > 5500000) { return 42000000; }
-    if (mapScale > 3500000) { return 25000000; }
-    if (mapScale > 2500000) { return 16000000; }
-    if (mapScale > 1800000) { return 10000000; }
-    if (mapScale > 1200000) { return 6000000; }
-    if (mapScale > 900000)  { return 3000000; }
-    if (mapScale > 650000)  { return 1800000; }
-    if (mapScale > 450000)  { return 900000; }
-    if (mapScale > 300000)  { return 400000; }
-    if (mapScale > 200000)  { return 180000; }
-    if (mapScale > 120000)  { return 75000; }
-    if (mapScale > 70000)   { return 25000; }
-    return 0;
-}
-
-function gareScalePaddingPx(mapScale) {
-    // Plus on est dézoomé, plus on espace les étiquettes.
-    if (mapScale > 3500000) { return 34; }
-    if (mapScale > 1800000) { return 28; }
-    if (mapScale > 900000)  { return 23; }
-    if (mapScale > 450000)  { return 18; }
-    if (mapScale > 200000)  { return 13; }
-    if (mapScale > 70000)   { return 9; }
-    return 5;
-}
-
 function gareMarkerSizeMm(feature, resolution) {
     var qgisSize = gareGetNumber(feature, 'Taille');
     if (qgisSize === null || qgisSize <= 0) {
         qgisSize = 2;
     }
-    var mapScale = gareScaleFromResolution(resolution);
 
-    // Expression QML data-defined > symbole > size.
-    if (mapScale < 50000) {
-        return qgisSize * 50000 / mapScale;
+    var scale = gareScaleFromResolution(resolution);
+
+    // Expression QML V2 du symbole.
+    if (scale < 50000) {
+        return qgisSize * 50000 / scale;
     }
-    if (mapScale > 5000000) {
-        return qgisSize * 5000000 / mapScale;
+    if (scale > 5000000) {
+        return qgisSize * 5000000 / scale;
     }
     return qgisSize;
 }
 
-function gareMarkerRadius(feature, resolution) {
+function gareMarkerRadiusPx(feature, resolution) {
+    // QGIS/QML exprime la taille du marqueur en mm ; qgis2web exportait ~4 px de rayon.
     var sizeMm = gareMarkerSizeMm(feature, resolution);
     return Math.max(1.5, sizeMm * 2) + size;
 }
 
-function garePriorityZ(rank, freq) {
-    var freqPart = freq > 0 ? Math.min(99, Math.round(Math.log(freq) / Math.LN10 * 10)) : 0;
-    return 1000 + (rank * 100) + freqPart;
+function garePriorityZ(feature) {
+    var freq = gareFrequentation(feature);
+    if (freq <= 0) {
+        return 1000;
+    }
+    return 1000 + Math.min(999, Math.round(Math.log(freq) / Math.LN10 * 100));
 }
 
 function garePointCoordinate(feature) {
@@ -189,33 +165,26 @@ function garePointCoordinate(feature) {
     return null;
 }
 
-function garePositionOrderForFeature(feature, rank) {
-    // QML : predefinedPositionOrder="TR,TL,BR,BL,R,L,TSR,BSR".
-    // En V5, on teste réellement plusieurs positions avant de renoncer.
-    var base = ['TR', 'TL', 'BR', 'BL', 'R', 'L', 'TSR', 'BSR'];
-    var name = gareLabelName(feature);
-    var h = gareHash(name);
-
-    // Rotation légère pour éviter que toutes les gares tentent exactement le même quadrant,
-    // tout en gardant TR/TL très favorisés pour les grandes gares.
-    if (rank >= 4) {
-        return (h % 2 === 0) ? ['TR', 'TL', 'BR', 'BL', 'R', 'L', 'TSR', 'BSR']
-                             : ['TL', 'TR', 'BL', 'BR', 'L', 'R', 'TSR', 'BSR'];
-    }
-    if (rank >= 3) {
-        var start = h % 4;
-        return base.slice(start, 4).concat(base.slice(0, start)).concat(['R', 'L', 'TSR', 'BSR']);
-    }
-    var shift = h % base.length;
-    return base.slice(shift).concat(base.slice(0, shift));
+function garePositionOrderFromQml() {
+    // QML V2 : predefinedPositionOrder="TR,TL,BR,BL,R,L,TSR,BSR".
+    return ['TR', 'TL', 'BR', 'BL', 'R', 'L', 'TSR', 'BSR'];
 }
 
 function garePositionOptions(position, markerRadius, labelSizePx) {
-    // QML : quadOffset 5 mm. V5 : plus compact pour réduire les connecteurs.
-    var qgisQuadOffsetPx = gareMmToPx(2.6);
-    var dx = Math.max(markerRadius + qgisQuadOffsetPx * 0.50, qgisQuadOffsetPx);
-    var dy = Math.max(markerRadius + labelSizePx * 0.48, qgisQuadOffsetPx * 0.70);
-    var opt = { offsetX: dx, offsetY: -dy, textAlign: 'left', textBaseline: 'bottom' };
+    /*
+     * QML : quadOffset="5" en mm.
+     * Ici, on garde un décalage proche mais légèrement compact pour limiter les segments.
+     */
+    var base = gareMmToPx(3.0);
+    var dx = Math.max(markerRadius + base * 0.65, base);
+    var dy = Math.max(markerRadius + labelSizePx * 0.55, base * 0.70);
+
+    var opt = {
+        offsetX: dx,
+        offsetY: -dy,
+        textAlign: 'left',
+        textBaseline: 'bottom'
+    };
 
     if (position === 'TL') {
         opt.offsetX = -dx; opt.offsetY = -dy; opt.textAlign = 'right'; opt.textBaseline = 'bottom';
@@ -232,26 +201,40 @@ function garePositionOptions(position, markerRadius, labelSizePx) {
     } else if (position === 'BSR') {
         opt.offsetX = dx * 0.45; opt.offsetY = dy * 1.05; opt.textAlign = 'center'; opt.textBaseline = 'top';
     }
+
     return opt;
+}
+
+function gareCollisionPaddingPx(resolution) {
+    /*
+     * Petit tampon de sécurité autour de chaque libellé.
+     * Pas de seuil fréquentationnel supplémentaire : uniquement une marge d'obstacle.
+     */
+    var scale = gareScaleFromResolution(resolution);
+    if (scale > 2500000) { return 4; }
+    if (scale > 900000) { return 3; }
+    if (scale > 250000) { return 2; }
+    return 1;
 }
 
 function gareTextBoxPx(feature, resolution, pos, labelSizePx, paddingPx) {
     var coord = garePointCoordinate(feature);
-    if (!coord) {
-        return null;
-    }
     var text = gareLabelName(feature);
-    if (!text) {
+    if (!coord || !text) {
         return null;
     }
 
-    // Repère écran théorique. La translation réelle de la carte n'importe pas pour les collisions.
+    /*
+     * Coordonnées écran théoriques.
+     * La translation liée au déplacement de carte est identique pour toutes les entités,
+     * donc elle n'a pas d'effet sur les collisions relatives.
+     */
     var anchorX = coord[0] / resolution + pos.offsetX;
     var anchorY = -coord[1] / resolution + pos.offsetY;
 
-    // Estimation volontairement prudente de la boîte du texte.
-    var width = Math.max(18, text.length * labelSizePx * 0.50);
-    var height = Math.max(10, labelSizePx * 1.22);
+    // Estimation un peu large pour éviter les chevauchements réels dans le navigateur.
+    var width = Math.max(18, text.length * labelSizePx * 0.58);
+    var height = Math.max(10, labelSizePx * 1.28);
 
     var minX, maxX, minY, maxY;
     if (pos.textAlign === 'right') {
@@ -285,7 +268,7 @@ function gareTextBoxPx(feature, resolution, pos, labelSizePx, paddingPx) {
 }
 
 function gareBoxesIntersect(a, b) {
-    return !(a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY);
+    return !(a.maxX <= b.minX || a.minX >= b.maxX || a.maxY <= b.minY || a.minY >= b.maxY);
 }
 
 function gareCalloutGeometry(feature, resolution, offsetX, offsetY, markerRadius) {
@@ -293,36 +276,34 @@ function gareCalloutGeometry(feature, resolution, offsetX, offsetY, markerRadius
     if (!coord) {
         return null;
     }
+
     var distPx = Math.sqrt(offsetX * offsetX + offsetY * offsetY);
-    var minPx = gareMmToPx(3.0);
-    if (distPx < minPx) {
+    if (distPx < gareMmToPx(2.6)) {
         return null;
     }
+
     var ux = offsetX / distPx;
     var uy = offsetY / distPx;
+
     var start = [
         coord[0] + ux * markerRadius * resolution,
         coord[1] - uy * markerRadius * resolution
     ];
 
-    // V5 : segment nettement plus court que V4.
-    var segmentFactor = 0.48;
+    // Segment volontairement court pour réduire les croisements.
+    var segmentFactor = 0.44;
     var end = [
         coord[0] + offsetX * segmentFactor * resolution,
         coord[1] - offsetY * segmentFactor * resolution
     ];
+
     return new ol.geom.LineString([start, end]);
 }
 
 function gareCalloutStrokeWidthPx() {
+    // QML : 0,1 mm.
     return Math.max(0.32, gareMmToPx(0.1));
 }
-
-var gareV5LabelCache = {
-    key: null,
-    selected: {},
-    resolution: null
-};
 
 function gareGetAllFeatures() {
     if (typeof jsonSource_GaresSNCF_4 !== 'undefined' && jsonSource_GaresSNCF_4 && jsonSource_GaresSNCF_4.getFeatures) {
@@ -332,99 +313,104 @@ function gareGetAllFeatures() {
         return features_GaresSNCF_4;
     }
     if (typeof lyr_GaresSNCF_4 !== 'undefined' && lyr_GaresSNCF_4 && lyr_GaresSNCF_4.getSource) {
-        var src = lyr_GaresSNCF_4.getSource();
-        if (src && src.getFeatures) {
-            return src.getFeatures();
+        var source = lyr_GaresSNCF_4.getSource();
+        if (source && source.getFeatures) {
+            return source.getFeatures();
         }
     }
     return null;
 }
 
-function gareCacheKeyFromResolution(resolution) {
+var gareV6LabelCache = {
+    key: null,
+    selected: {},
+    featureCount: -1
+};
+
+function gareCacheKey(resolution, featureCount) {
     var scale = gareScaleFromResolution(resolution);
-    // Regroupement par petit palier pour éviter de recalculer à chaque micro-mouvement.
-    return String(Math.round(scale / 2500));
+    return Math.round(scale / 1500) + '_' + featureCount;
 }
 
-function gareBuildManualDeclutterCache(resolution) {
-    var key = gareCacheKeyFromResolution(resolution);
-    if (gareV5LabelCache.key === key) {
-        return gareV5LabelCache;
+function gareBuildLabelCache(resolution) {
+    var features = gareGetAllFeatures();
+    var featureCount = features ? features.length : 0;
+    var key = gareCacheKey(resolution, featureCount);
+
+    if (gareV6LabelCache.key === key && gareV6LabelCache.featureCount === featureCount) {
+        return gareV6LabelCache;
     }
 
-    var features = gareGetAllFeatures();
     var selected = {};
     if (!features || !features.length) {
-        gareV5LabelCache = { key: key, selected: selected, resolution: resolution };
-        return gareV5LabelCache;
+        gareV6LabelCache = { key: key, selected: selected, featureCount: featureCount };
+        return gareV6LabelCache;
     }
-
-    var mapScale = gareScaleFromResolution(resolution);
-    var minFreq = gareMinimumFreqForScale(mapScale);
-    var paddingPx = gareScalePaddingPx(mapScale);
 
     var candidates = [];
     for (var i = 0; i < features.length; i++) {
         var f = features[i];
-        var freq = gareFrequentation(f);
         var label = gareLabelName(f);
-        if (!label || freq <= 0 || freq < minFreq) {
-            continue;
-        }
+        var freq = gareFrequentation(f);
+        var sizePt = gareLabelSizePtFromQml(f, resolution);
         var coord = garePointCoordinate(f);
-        if (!coord) {
+
+        if (!label || freq <= 0 || sizePt <= 0 || !coord) {
             continue;
         }
-        var rank = gareLabelRankFromFreq(freq);
+
         candidates.push({
             feature: f,
             uid: gareUid(f),
-            freq: freq,
-            rank: rank,
             label: label,
+            freq: freq,
+            sizePt: sizePt,
+            sizePx: garePtToPx(sizePt),
             hash: gareHash(label)
         });
     }
 
+    // Priorité stricte : plus la fréquentation est forte, plus l'étiquette est placée tôt.
     candidates.sort(function(a, b) {
-        if (b.freq !== a.freq) { return b.freq - a.freq; }
+        if (b.freq !== a.freq) {
+            return b.freq - a.freq;
+        }
         return a.hash - b.hash;
     });
 
     var boxes = [];
+    var paddingPx = gareCollisionPaddingPx(resolution);
+    var positions = garePositionOrderFromQml();
+
     for (var c = 0; c < candidates.length; c++) {
         var item = candidates[c];
-        var markerRadius = gareMarkerRadius(item.feature, resolution);
-        var sizePt = gareLabelSizePtFromFreq(item.freq);
-        var sizePx = garePtToPx(sizePt);
-        var positions = garePositionOrderForFeature(item.feature, item.rank);
+        var markerRadius = gareMarkerRadiusPx(item.feature, resolution);
         var accepted = false;
 
         for (var p = 0; p < positions.length; p++) {
-            var pos = garePositionOptions(positions[p], markerRadius, sizePx);
-            var box = gareTextBoxPx(item.feature, resolution, pos, sizePx, paddingPx);
+            var pos = garePositionOptions(positions[p], markerRadius, item.sizePx);
+            var box = gareTextBoxPx(item.feature, resolution, pos, item.sizePx, paddingPx);
             if (!box) {
                 continue;
             }
 
-            var collision = false;
+            var blocked = false;
             for (var b = 0; b < boxes.length; b++) {
                 if (gareBoxesIntersect(box, boxes[b])) {
-                    collision = true;
+                    blocked = true;
                     break;
                 }
             }
 
-            if (!collision) {
+            if (!blocked) {
                 selected[item.uid] = {
                     position: positions[p],
                     offsetX: pos.offsetX,
                     offsetY: pos.offsetY,
                     textAlign: pos.textAlign,
                     textBaseline: pos.textBaseline,
-                    sizePt: sizePt,
-                    sizePx: sizePx,
-                    rank: item.rank,
+                    sizePt: item.sizePt,
+                    sizePx: item.sizePx,
                     freq: item.freq
                 };
                 boxes.push(box);
@@ -433,28 +419,21 @@ function gareBuildManualDeclutterCache(resolution) {
             }
         }
 
-        // Si aucune position ne passe, l'étiquette reste cachée à ce zoom.
         if (!accepted) {
             selected[item.uid] = null;
         }
     }
 
-    gareV5LabelCache = { key: key, selected: selected, resolution: resolution };
-    return gareV5LabelCache;
+    gareV6LabelCache = { key: key, selected: selected, featureCount: featureCount };
+    return gareV6LabelCache;
 }
 
 function gareSelectedLabelInfo(feature, resolution) {
-    var cache = gareBuildManualDeclutterCache(resolution);
-    var info = cache.selected[gareUid(feature)];
-    return info || null;
+    var cache = gareBuildLabelCache(resolution);
+    return cache.selected[gareUid(feature)] || null;
 }
 
-function gareSortPriority(feature) {
-    return gareFrequentation(feature);
-}
-
-function gareInstallV5LayerHooks() {
-    // qgis2web nomme la couche lyr_GaresSNCF_4, pas layer_GaresSNCF_4.
+function gareInstallLayerPriorityHooks() {
     var layer = null;
     if (typeof window !== 'undefined' && window.lyr_GaresSNCF_4) {
         layer = window.lyr_GaresSNCF_4;
@@ -465,16 +444,14 @@ function gareInstallV5LayerHooks() {
         return false;
     }
 
-    // On tente quand même le declutter natif si la version OpenLayers le supporte.
-    if (typeof layer.setDeclutter === 'function') {
-        layer.setDeclutter(true);
-    }
-    if (typeof layer.set === 'function') {
-        layer.set('declutter', true);
-    }
+    /*
+     * On garde la main via l'anti-chevauchement manuel.
+     * Le renderOrder aide surtout à dessiner les points/labels prioritaires au-dessus,
+     * sans ajouter de seuils ni de masquage natif imprévisible.
+     */
     if (typeof layer.setRenderOrder === 'function') {
         layer.setRenderOrder(function(featureA, featureB) {
-            return gareSortPriority(featureB) - gareSortPriority(featureA);
+            return gareFrequentation(featureA) - gareFrequentation(featureB);
         });
     }
     if (typeof layer.changed === 'function') {
@@ -487,7 +464,7 @@ function gareInstallV5LayerHooks() {
     var tries = 0;
     var timer = setInterval(function() {
         tries += 1;
-        if (gareInstallV5LayerHooks() || tries > 80) {
+        if (gareInstallLayerPriorityHooks() || tries > 80) {
             clearInterval(timer);
         }
     }, 150);
@@ -495,18 +472,16 @@ function gareInstallV5LayerHooks() {
 
 var style_GaresSNCF_4 = function(feature, resolution) {
     var freq = gareFrequentation(feature);
-    var rank = gareLabelRankFromFreq(freq);
-    var markerRadius = gareMarkerRadius(feature, resolution);
-    var z = garePriorityZ(rank, freq);
+    var markerRadius = gareMarkerRadiusPx(feature, resolution);
+    var z = garePriorityZ(feature);
     var styles = [];
 
-    // Symbole QML : cercle rose, contour rose, taille dynamique selon "Taille".
+    // Symbole ponctuel rose du QML.
     styles.push(new ol.style.Style({
         zIndex: z,
         image: new ol.style.Circle({
             radius: markerRadius,
             displacement: [0, 0],
-            declutterMode: 'obstacle',
             stroke: new ol.style.Stroke({
                 color: 'rgba(207,0,70,1.0)',
                 lineDash: null,
@@ -522,6 +497,7 @@ var style_GaresSNCF_4 = function(feature, resolution) {
 
     var labelInfo = gareSelectedLabelInfo(feature, resolution);
     var gareName = gareLabelName(feature);
+
     if (!labelInfo || !gareName) {
         return styles;
     }
@@ -553,8 +529,7 @@ var style_GaresSNCF_4 = function(feature, resolution) {
             textAlign: labelInfo.textAlign,
             textBaseline: labelInfo.textBaseline,
             placement: 'point',
-            overflow: false,
-            declutterMode: 'declutter'
+            overflow: false
         })
     }));
 
