@@ -2,7 +2,7 @@ var size = 0;
 var placement = 'point';
 
 /*
- * V6 - Style qgis2web pour Gares SNCF, recalé sur Gares_V2.qml.
+ * V7 - Style qgis2web pour Gares SNCF, recalé sur Gares_V2.qml.
  *
  * Correction de la V5 :
  * - suppression des seuils de fréquentation ajoutés en plus du QML ;
@@ -13,7 +13,8 @@ var placement = 'point';
  * - anti-chevauchement manuel : les étiquettes déjà placées deviennent des obstacles ;
  * - priorité de placement par "Fréquantation 2024" décroissante ;
  * - positions testées dans l'ordre QML : TR, TL, BR, BL, R, L, TSR, BSR ;
- * - plus on zoome, plus les étiquettes cachées par collision ont de chances d'apparaître.
+ * - plus on zoome, plus les étiquettes cachées par collision ont de chances d'apparaître ;
+ * - V7 : obstacles un peu moins stricts et callouts reconnectés au bord de l'étiquette.
  *
  * Remarque : le champ de données exporté est "Fréquantation 2024" dans layers.js.
  * Le code accepte aussi "Fréquentation 2024" au cas où le nom serait corrigé plus tard.
@@ -74,14 +75,14 @@ function gareHash(text) {
 }
 
 function gareUid(feature) {
-    if (!feature.__gareV6Uid) {
+    if (!feature.__gareV7Uid) {
         if (typeof ol !== 'undefined' && ol.getUid) {
-            feature.__gareV6Uid = 'ol_' + ol.getUid(feature);
+            feature.__gareV7Uid = 'ol_' + ol.getUid(feature);
         } else {
-            feature.__gareV6Uid = 'g_' + Math.random().toString(36).slice(2);
+            feature.__gareV7Uid = 'g_' + Math.random().toString(36).slice(2);
         }
     }
-    return feature.__gareV6Uid;
+    return feature.__gareV7Uid;
 }
 
 function gareLabelSizePtFromQml(feature, resolution) {
@@ -172,12 +173,13 @@ function garePositionOrderFromQml() {
 
 function garePositionOptions(position, markerRadius, labelSizePx) {
     /*
-     * QML : quadOffset="5" en mm.
-     * Ici, on garde un décalage proche mais légèrement compact pour limiter les segments.
+     * QML V2 : quadOffset="5" en mm, avec ordre TR,TL,BR,BL,R,L,TSR,BSR.
+     * V7 : même logique de placement, mais un peu plus resserrée pour éviter
+     * les longues amorces et garder les libellés proches de leur gare.
      */
-    var base = gareMmToPx(3.0);
-    var dx = Math.max(markerRadius + base * 0.65, base);
-    var dy = Math.max(markerRadius + labelSizePx * 0.55, base * 0.70);
+    var base = gareMmToPx(2.45);
+    var dx = Math.max(markerRadius + base * 0.52, base);
+    var dy = Math.max(markerRadius + labelSizePx * 0.42, base * 0.62);
 
     var opt = {
         offsetX: dx,
@@ -197,9 +199,9 @@ function garePositionOptions(position, markerRadius, labelSizePx) {
     } else if (position === 'L') {
         opt.offsetX = -dx; opt.offsetY = 0; opt.textAlign = 'right'; opt.textBaseline = 'middle';
     } else if (position === 'TSR') {
-        opt.offsetX = dx * 0.45; opt.offsetY = -dy * 1.05; opt.textAlign = 'center'; opt.textBaseline = 'bottom';
+        opt.offsetX = dx * 0.42; opt.offsetY = -dy * 0.96; opt.textAlign = 'center'; opt.textBaseline = 'bottom';
     } else if (position === 'BSR') {
-        opt.offsetX = dx * 0.45; opt.offsetY = dy * 1.05; opt.textAlign = 'center'; opt.textBaseline = 'top';
+        opt.offsetX = dx * 0.42; opt.offsetY = dy * 0.96; opt.textAlign = 'center'; opt.textBaseline = 'top';
     }
 
     return opt;
@@ -207,14 +209,15 @@ function garePositionOptions(position, markerRadius, labelSizePx) {
 
 function gareCollisionPaddingPx(resolution) {
     /*
-     * Petit tampon de sécurité autour de chaque libellé.
-     * Pas de seuil fréquentationnel supplémentaire : uniquement une marge d'obstacle.
+     * V7 : seuil d'obstacle un peu moins fort que la V6.
+     * Les étiquettes restent des obstacles, mais on évite de masquer trop tôt
+     * des gares qui pourraient passer visuellement sans chevauchement gênant.
      */
     var scale = gareScaleFromResolution(resolution);
-    if (scale > 2500000) { return 4; }
-    if (scale > 900000) { return 3; }
-    if (scale > 250000) { return 2; }
-    return 1;
+    if (scale > 2500000) { return 1.6; }
+    if (scale > 900000) { return 1.2; }
+    if (scale > 250000) { return 0.8; }
+    return 0.4;
 }
 
 function gareTextBoxPx(feature, resolution, pos, labelSizePx, paddingPx) {
@@ -232,9 +235,9 @@ function gareTextBoxPx(feature, resolution, pos, labelSizePx, paddingPx) {
     var anchorX = coord[0] / resolution + pos.offsetX;
     var anchorY = -coord[1] / resolution + pos.offsetY;
 
-    // Estimation un peu large pour éviter les chevauchements réels dans le navigateur.
-    var width = Math.max(18, text.length * labelSizePx * 0.58);
-    var height = Math.max(10, labelSizePx * 1.28);
+    // Estimation V7 plus proche du rendu réel Nunito Sans Light.
+    var width = Math.max(14, text.length * labelSizePx * 0.51);
+    var height = Math.max(8, labelSizePx * 1.10);
 
     var minX, maxX, minY, maxY;
     if (pos.textAlign === 'right') {
@@ -278,23 +281,31 @@ function gareCalloutGeometry(feature, resolution, offsetX, offsetY, markerRadius
     }
 
     var distPx = Math.sqrt(offsetX * offsetX + offsetY * offsetY);
-    if (distPx < gareMmToPx(2.6)) {
+
+    /*
+     * QML V2 : callout simple, ligne solide gris foncé, minLength 5 mm,
+     * ancrée du symbole vers le point extérieur de l'étiquette.
+     * V6 faisait une amorce très courte près du symbole ; V7 reconnecte le
+     * segment au libellé, tout en le raccourcissant via les offsets V7.
+     */
+    if (distPx < gareMmToPx(3.2)) {
         return null;
     }
 
     var ux = offsetX / distPx;
     var uy = offsetY / distPx;
+    var startGapPx = markerRadius + 1.0;
+    var endGapPx = 2.0;
 
     var start = [
-        coord[0] + ux * markerRadius * resolution,
-        coord[1] - uy * markerRadius * resolution
+        coord[0] + ux * startGapPx * resolution,
+        coord[1] - uy * startGapPx * resolution
     ];
 
-    // Segment volontairement court pour réduire les croisements.
-    var segmentFactor = 0.44;
+    var endDistPx = Math.max(startGapPx + 1, distPx - endGapPx);
     var end = [
-        coord[0] + offsetX * segmentFactor * resolution,
-        coord[1] - offsetY * segmentFactor * resolution
+        coord[0] + ux * endDistPx * resolution,
+        coord[1] - uy * endDistPx * resolution
     ];
 
     return new ol.geom.LineString([start, end]);
@@ -321,7 +332,7 @@ function gareGetAllFeatures() {
     return null;
 }
 
-var gareV6LabelCache = {
+var gareV7LabelCache = {
     key: null,
     selected: {},
     featureCount: -1
@@ -329,7 +340,7 @@ var gareV6LabelCache = {
 
 function gareCacheKey(resolution, featureCount) {
     var scale = gareScaleFromResolution(resolution);
-    return Math.round(scale / 1500) + '_' + featureCount;
+    return Math.round(scale / 900) + '_' + featureCount;
 }
 
 function gareBuildLabelCache(resolution) {
@@ -337,14 +348,14 @@ function gareBuildLabelCache(resolution) {
     var featureCount = features ? features.length : 0;
     var key = gareCacheKey(resolution, featureCount);
 
-    if (gareV6LabelCache.key === key && gareV6LabelCache.featureCount === featureCount) {
-        return gareV6LabelCache;
+    if (gareV7LabelCache.key === key && gareV7LabelCache.featureCount === featureCount) {
+        return gareV7LabelCache;
     }
 
     var selected = {};
     if (!features || !features.length) {
-        gareV6LabelCache = { key: key, selected: selected, featureCount: featureCount };
-        return gareV6LabelCache;
+        gareV7LabelCache = { key: key, selected: selected, featureCount: featureCount };
+        return gareV7LabelCache;
     }
 
     var candidates = [];
@@ -424,8 +435,8 @@ function gareBuildLabelCache(resolution) {
         }
     }
 
-    gareV6LabelCache = { key: key, selected: selected, featureCount: featureCount };
-    return gareV6LabelCache;
+    gareV7LabelCache = { key: key, selected: selected, featureCount: featureCount };
+    return gareV7LabelCache;
 }
 
 function gareSelectedLabelInfo(feature, resolution) {
