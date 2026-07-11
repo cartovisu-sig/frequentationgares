@@ -6,13 +6,13 @@ var map = new ol.Map({
     view: new ol.View({
          maxZoom: 28, minZoom: 1, projection: new ol.proj.Projection({
             code: 'IGNF:LAMB93',
-            //extent: [-28623884.123826, -16651663.082560, 29964685.968775, 30884330.964645],
+            //extent: [-2449393.836327, 3439830.789886, 5356084.574319, 9887245.922603],
             units: 'm'})
     })
 });
 
 //initial view - epsg:3857 coordinates if not "Match project CRS"
-map.getView().fit([140495.437270, 6431819.362225, 1597673.043590, 7321600.378474], map.getSize());
+map.getView().fit([220712.742475, 6425023.503675, 1141355.496300, 6987185.893178], map.getSize());
 
 //full zooms only
 map.getView().setProperties({constrainResolution: true});

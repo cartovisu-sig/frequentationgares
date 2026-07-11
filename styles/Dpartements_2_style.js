@@ -23,7 +23,7 @@ var style_Dpartements_2 = function(feature, resolution){
         labelText = String("");
     }
     var style = [ new ol.style.Style({
-        stroke: new ol.style.Stroke({color: 'rgba(233,233,233,1.0)', lineDash: null, lineCap: 'butt', lineJoin: 'miter', width: 0.76}),
+        stroke: new ol.style.Stroke({color: 'rgba(233,233,233,1.0)', lineDash: null, lineCap: 'butt', lineJoin: 'miter', width: 0.57}),
         text: createTextStyle(feature, resolution, labelText, labelFont,
                               labelFill, placement, bufferColor,
                               bufferWidth, textAlign, offsetX, offsetY, overflow, repeat)

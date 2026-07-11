@@ -1,5 +1,5 @@
 ol.proj.proj4.register(proj4);
-//ol.proj.get("IGNF:LAMB93").setExtent([140495.437270, 6431819.362225, 1597673.043590, 7321600.378474]);
+//ol.proj.get("IGNF:LAMB93").setExtent([220712.742475, 6425023.503675, 1141355.496300, 6987185.893178]);
 var wms_layers = [];
 
 var format_Pays_0 = new ol.format.GeoJSON();
@@ -17,20 +17,20 @@ var lyr_Pays_0 = new ol.layer.Vector({
                 interactive: false,
                 title: '<img src="styles/legend/Pays_0.png" /> Pays'
             });
-var format_FondFrance_1 = new ol.format.GeoJSON();
-var features_FondFrance_1 = format_FondFrance_1.readFeatures(json_FondFrance_1, 
+var format_Rgions_1 = new ol.format.GeoJSON();
+var features_Rgions_1 = format_Rgions_1.readFeatures(json_Rgions_1, 
             {dataProjection: 'EPSG:4326', featureProjection: 'IGNF:LAMB93'});
-var jsonSource_FondFrance_1 = new ol.source.Vector({
+var jsonSource_Rgions_1 = new ol.source.Vector({
     attributions: ' ',
 });
-jsonSource_FondFrance_1.addFeatures(features_FondFrance_1);
-var lyr_FondFrance_1 = new ol.layer.Vector({
+jsonSource_Rgions_1.addFeatures(features_Rgions_1);
+var lyr_Rgions_1 = new ol.layer.Vector({
                 declutter: false,
-                source:jsonSource_FondFrance_1, 
-                style: style_FondFrance_1,
-                popuplayertitle: 'Fond France',
+                source:jsonSource_Rgions_1, 
+                style: style_Rgions_1,
+                popuplayertitle: 'Régions',
                 interactive: false,
-                title: '<img src="styles/legend/FondFrance_1.png" /> Fond France'
+                title: '<img src="styles/legend/Rgions_1.png" /> Régions'
             });
 var format_Dpartements_2 = new ol.format.GeoJSON();
 var features_Dpartements_2 = format_Dpartements_2.readFeatures(json_Dpartements_2, 
@@ -78,23 +78,23 @@ var lyr_GaresSNCF_4 = new ol.layer.Vector({
                 title: '<img src="styles/legend/GaresSNCF_4.png" /> Gares SNCF'
             });
 
-lyr_Pays_0.setVisible(true);lyr_FondFrance_1.setVisible(true);lyr_Dpartements_2.setVisible(true);lyr_France_3.setVisible(true);lyr_GaresSNCF_4.setVisible(true);
-var layersList = [lyr_Pays_0,lyr_FondFrance_1,lyr_Dpartements_2,lyr_France_3,lyr_GaresSNCF_4];
-lyr_Pays_0.set('fieldAliases', {'iso3': 'iso3', 'status': 'status', 'color_code': 'color_code', 'name': 'name', 'continent': 'continent', 'region': 'region', 'iso_3166_1_': 'iso_3166_1_', 'french_shor': 'french_shor', });
-lyr_FondFrance_1.set('fieldAliases', {'ID': 'ID', 'NOM_REG': 'NOM_REG', 'INSEE_REG': 'INSEE_REG', });
+lyr_Pays_0.setVisible(true);lyr_Rgions_1.setVisible(true);lyr_Dpartements_2.setVisible(true);lyr_France_3.setVisible(true);lyr_GaresSNCF_4.setVisible(true);
+var layersList = [lyr_Pays_0,lyr_Rgions_1,lyr_Dpartements_2,lyr_France_3,lyr_GaresSNCF_4];
+lyr_Pays_0.set('fieldAliases', {'fid': 'fid', });
+lyr_Rgions_1.set('fieldAliases', {'ID': 'ID', 'NOM_REG': 'NOM_REG', 'INSEE_REG': 'INSEE_REG', });
 lyr_Dpartements_2.set('fieldAliases', {'ID': 'ID', 'NOM_DEP': 'NOM_DEP', 'INSEE_DEP': 'INSEE_DEP', 'INSEE_REG': 'INSEE_REG', });
 lyr_France_3.set('fieldAliases', {'ID': 'ID', 'NOM_REG': 'NOM_REG', 'INSEE_REG': 'INSEE_REG', });
-lyr_GaresSNCF_4.set('fieldAliases', {'fid': 'fid', 'Gare': 'Gare', 'Fréquantation 2024': 'Fréquantation 2024', 'Taille': 'Taille', 'Etiquette': 'Etiquette', });
-lyr_Pays_0.set('fieldImages', {'iso3': 'TextEdit', 'status': 'TextEdit', 'color_code': 'TextEdit', 'name': 'TextEdit', 'continent': 'TextEdit', 'region': 'TextEdit', 'iso_3166_1_': 'TextEdit', 'french_shor': 'TextEdit', });
-lyr_FondFrance_1.set('fieldImages', {'ID': 'TextEdit', 'NOM_REG': 'TextEdit', 'INSEE_REG': 'TextEdit', });
+lyr_GaresSNCF_4.set('fieldAliases', {'fid': 'fid', 'Gare': 'Gare', 'Fréquantation 2024': 'Fréquantation 2024', 'Taille': 'Taille', });
+lyr_Pays_0.set('fieldImages', {'fid': 'TextEdit', });
+lyr_Rgions_1.set('fieldImages', {'ID': 'TextEdit', 'NOM_REG': 'TextEdit', 'INSEE_REG': 'TextEdit', });
 lyr_Dpartements_2.set('fieldImages', {'ID': 'TextEdit', 'NOM_DEP': 'TextEdit', 'INSEE_DEP': 'TextEdit', 'INSEE_REG': 'TextEdit', });
 lyr_France_3.set('fieldImages', {'ID': 'TextEdit', 'NOM_REG': 'TextEdit', 'INSEE_REG': 'TextEdit', });
-lyr_GaresSNCF_4.set('fieldImages', {'fid': 'TextEdit', 'Gare': 'TextEdit', 'Fréquantation 2024': 'Range', 'Taille': 'TextEdit', 'Etiquette': 'TextEdit', });
-lyr_Pays_0.set('fieldLabels', {'iso3': 'no label', 'status': 'no label', 'color_code': 'no label', 'name': 'no label', 'continent': 'no label', 'region': 'no label', 'iso_3166_1_': 'no label', 'french_shor': 'no label', });
-lyr_FondFrance_1.set('fieldLabels', {'ID': 'no label', 'NOM_REG': 'no label', 'INSEE_REG': 'no label', });
+lyr_GaresSNCF_4.set('fieldImages', {'fid': 'TextEdit', 'Gare': 'TextEdit', 'Fréquantation 2024': 'Range', 'Taille': 'TextEdit', });
+lyr_Pays_0.set('fieldLabels', {'fid': 'no label', });
+lyr_Rgions_1.set('fieldLabels', {'ID': 'no label', 'NOM_REG': 'no label', 'INSEE_REG': 'no label', });
 lyr_Dpartements_2.set('fieldLabels', {'ID': 'no label', 'NOM_DEP': 'no label', 'INSEE_DEP': 'no label', 'INSEE_REG': 'no label', });
 lyr_France_3.set('fieldLabels', {'ID': 'no label', 'NOM_REG': 'no label', 'INSEE_REG': 'no label', });
-lyr_GaresSNCF_4.set('fieldLabels', {'fid': 'no label', 'Gare': 'header label - always visible', 'Fréquantation 2024': 'no label', 'Taille': 'no label', 'Etiquette': 'no label', });
+lyr_GaresSNCF_4.set('fieldLabels', {'fid': 'hidden field', 'Gare': 'header label - always visible', 'Fréquantation 2024': 'inline label - always visible', 'Taille': 'hidden field', });
 lyr_GaresSNCF_4.on('precompose', function(evt) {
     evt.context.globalCompositeOperation = 'normal';
 });
