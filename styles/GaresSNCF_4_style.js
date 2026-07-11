@@ -2,7 +2,7 @@ var size = 0;
 var placement = 'point';
 
 /*
- * V7 - Style qgis2web pour Gares SNCF, recalé sur Gares_V2.qml.
+ * V8 - Style qgis2web pour Gares SNCF, recalé sur Gares_V2.qml.
  *
  * Correction de la V5 :
  * - suppression des seuils de fréquentation ajoutés en plus du QML ;
@@ -15,6 +15,7 @@ var placement = 'point';
  * - positions testées dans l'ordre QML : TR, TL, BR, BL, R, L, TSR, BSR ;
  * - plus on zoome, plus les étiquettes cachées par collision ont de chances d'apparaître ;
  * - V7 : obstacles un peu moins stricts et callouts reconnectés au bord de l'étiquette.
+ * - V8 : callout systématique pour toutes les étiquettes affichées, y compris les petites gares, avec une longueur proportionnelle au décalage réel.
  *
  * Remarque : le champ de données exporté est "Fréquantation 2024" dans layers.js.
  * Le code accepte aussi "Fréquentation 2024" au cas où le nom serait corrigé plus tard.
@@ -283,26 +284,37 @@ function gareCalloutGeometry(feature, resolution, offsetX, offsetY, markerRadius
     var distPx = Math.sqrt(offsetX * offsetX + offsetY * offsetY);
 
     /*
-     * QML V2 : callout simple, ligne solide gris foncé, minLength 5 mm,
-     * ancrée du symbole vers le point extérieur de l'étiquette.
-     * V6 faisait une amorce très courte près du symbole ; V7 reconnecte le
-     * segment au libellé, tout en le raccourcissant via les offsets V7.
+     * QML V2 : callout simple gris, attaché entre le symbole et l'étiquette.
+     * V8 : on ne coupe plus les petites gares avec un seuil fixe de longueur.
+     * Toutes les étiquettes affichées ont un segment ; il est seulement rogné
+     * proportionnellement pour rester court et ne pas rentrer dans le symbole
+     * ou dans le texte.
      */
-    if (distPx < gareMmToPx(3.2)) {
+    if (distPx < 2.5) {
         return null;
     }
 
     var ux = offsetX / distPx;
     var uy = offsetY / distPx;
-    var startGapPx = markerRadius + 1.0;
-    var endGapPx = 2.0;
+
+    // Départ juste à l'extérieur du symbole, mais sans manger tout le trait des petites gares.
+    var startGapPx = Math.min(markerRadius + 0.8, distPx * 0.42);
+
+    // Arrivée légèrement avant l'étiquette, proportionnelle à la distance réelle.
+    var endGapPx = Math.min(1.8, distPx * 0.16);
+    var endDistPx = distPx - endGapPx;
+
+    // Garde-fou : si l'étiquette est très proche du symbole, on force quand même un petit segment lisible.
+    if (endDistPx <= startGapPx + 2.0) {
+        startGapPx = Math.max(0.6, distPx * 0.30);
+        endDistPx = Math.max(startGapPx + 2.0, distPx * 0.88);
+    }
 
     var start = [
         coord[0] + ux * startGapPx * resolution,
         coord[1] - uy * startGapPx * resolution
     ];
 
-    var endDistPx = Math.max(startGapPx + 1, distPx - endGapPx);
     var end = [
         coord[0] + ux * endDistPx * resolution,
         coord[1] - uy * endDistPx * resolution
